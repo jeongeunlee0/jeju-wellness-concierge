@@ -18,6 +18,8 @@ const PURPOSE = {
 }
 const TYPE_LABEL = { 12: '관광지', 14: '문화시설', 39: '음식점·카페' }
 const isCafe = (it) => String(it.cat3) === 'A05020900'
+// 지역 조회가 비었을 때 좌표 기반 조회를 시작할 도심 위치
+const CITY_CENTER = { 제주시: { lat: 33.4996, lng: 126.5312 }, 서귀포시: { lat: 33.2541, lng: 126.5601 } }
 const inJeju = (lat, lng) => lat >= 33 && lat <= 34.2 && lng >= 126 && lng <= 127.2
 // 유물·서화처럼 직접 방문할 수 없는 국가유산 이름은 제외
 const NOT_VISITABLE = /유물|유묵|서화|고문서|일괄|필사|문서|탁본|초상/
@@ -38,7 +40,9 @@ export async function buildFallbackCourse(p) {
   const w = weather?.[0]
   const rainy = Boolean(w && (w.rain !== '없음' || w.pop >= 60))
   const badAir = Boolean(air && ['민감군 주의', '나쁨'].includes(air.grade))
-  const indoor = p.env === '실내 중심' || ((rainy || badAir) && p.env !== '실외 중심')
+  let indoor = p.env === '실내 중심' || ((rainy || badAir) && p.env !== '실외 중심')
+
+  let noIndoor = false
 
   const inRegion = (x) => String(x.addr ?? '').includes(p.place)
   const used = new Set()
@@ -68,6 +72,15 @@ export async function buildFallbackCourse(p) {
       const regional = (await log('search_tour_places', { keyword: '', contentTypeId: seedType }, () => searchTour({ contentTypeId: seedType, rows: 40 }))) ?? []
       const candidates = regional.map(mapTour)
       first = pick(candidates, null, { regionOnly: true }) ?? pick(seed, null) ?? pick(candidates, null)
+    }
+    // 지역 조회에 문화시설이 없으면 도심 좌표 주변(20km)에서 다시 찾는다
+    if (!first && indoor) first = pick(await nearby(CITY_CENTER[p.place], '14', 20000), CITY_CENTER[p.place])
+    // 그래도 없으면 추천을 포기하지 않고 야외 장소로 대신하되, 아래 notes 에서 그 사실을 알린다
+    if (!first && indoor) {
+      indoor = false
+      noIndoor = true
+      const outdoor = ((await log('search_tour_places', { keyword: '', contentTypeId: '12' }, () => searchTour({ contentTypeId: '12', rows: 40 }))) ?? []).map(mapTour)
+      first = pick(outdoor.filter((x) => plan.kw.test(x.name)), null, { regionOnly: true }) ?? pick(outdoor, null, { regionOnly: true })
     }
     if (!first && !indoor) first = pick(heritage, null)
   }
@@ -115,7 +128,7 @@ export async function buildFallbackCourse(p) {
       summary: `${p.place}에서 방문시간 ${p.hours}시간 이내로 ${stops.length}곳을 ${indoor ? '문화시설 중심으로 둘러보는' : '가까운 곳끼리 연결한'} '${p.purpose}' 기본 추천 코스입니다.`,
       stops: stops.map((s, i) => ({ name: s.name, source: s.source, minutes: s.minutes, reason: reasonFor(s, i), verified: true, lat: s.lat, lng: s.lng, addr: s.addr, id: s.id || null, type: s.type || null })),
       conditions: `${weatherPhrase} ${airPhrase} ${indoor ? '비·미세먼지 또는 선호에 따라 문화시설을 우선 조회했어요. 야외 구간 유무는 방문 전 확인하세요.' : '조회된 날씨를 참고한 추천이며 현장 안전·운영 여부는 별도 확인이 필요해요.'}`.trim(),
-      notes: `표시 시간은 장소 체류시간이며 실제 도로 이동·대기시간은 포함하지 않아요. 문화시설 분류가 실내 이용 가능 여부를 보장하지는 않아요. 장소는 공공데이터에 실제 있는 곳만 담았고, 운영시간은 장소별 방문 가이드에서 확인하세요.${outOfRegion ? ` 선택한 지역(${p.place})에서 찾은 장소가 부족해 일부는 다른 지역에 있어요.` : ''}${far ? ' 장소 사이가 멀어 차량 이동이 필요해요.' : ''}`,
+      notes: `${noIndoor ? '조건에 맞는 실내 장소를 찾지 못해 야외 장소로 대신했어요. 비·눈·미세먼지 예보를 확인하고 방문하세요. ' : ''}표시 시간은 장소 체류시간이며 실제 도로 이동·대기시간은 포함하지 않아요. 문화시설 분류가 실내 이용 가능 여부를 보장하지는 않아요. 장소는 공공데이터에 실제 있는 곳만 담았고, 운영시간은 장소별 방문 가이드에서 확인하세요.${outOfRegion ? ` 선택한 지역(${p.place})에서 찾은 장소가 부족해 일부는 다른 지역에 있어요.` : ''}${far ? ' 장소 사이가 멀어 차량 이동이 필요해요.' : ''}`,
     },
     steps,
     mode: 'rules',

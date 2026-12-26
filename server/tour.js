@@ -10,7 +10,7 @@ export async function searchTour({ keyword = '', contentTypeId = '12', rows = 10
     _type: 'json',
     numOfRows: String(rows),
     pageNo: '1',
-    areaCode: '39', // 39 = 제주
+    lDongRegnCd: '50', // 50 = 제주 (법정동 시도코드. 예전 areaCode=39 는 폐기 예정이라 결과가 빠진다)
   });
   if (contentTypeId) params.set('contentTypeId', contentTypeId);
   const op = keyword ? 'searchKeyword2' : 'areaBasedList2';

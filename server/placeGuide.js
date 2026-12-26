@@ -85,7 +85,7 @@ export function outfitFor({ temp, wind = 0, pop = 0, uv = 0, minTemp = temp, max
 
 // TourAPI 식별자가 없는 장소(장바구니·국가유산 등)는 이름이 같고 가까운(1km 이내) 장소가 있을 때만 연결한다
 async function resolveContent(name, lat, lng) {
-  const list = await tourCall('searchKeyword2', { keyword: name.replace(/\(.*?\)/g, '').trim().slice(0, 40), areaCode: '39', numOfRows: '10' })
+  const list = await tourCall('searchKeyword2', { keyword: name.replace(/\(.*?\)/g, '').trim().slice(0, 40), lDongRegnCd: '50', numOfRows: '10' })
   const hit = list.find((it) => it.title === name && haversineKm({ lat, lng }, { lat: Number(it.mapy), lng: Number(it.mapx) }) <= 1)
   return hit ? { id: String(hit.contentid), type: String(hit.contenttypeid) } : null
 }

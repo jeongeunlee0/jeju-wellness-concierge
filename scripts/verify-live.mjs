@@ -136,7 +136,7 @@ if (SB_URL && SB_KEY) {
   // 원본 대조: TourAPI 상세(detailIntro2)를 직접 불러 주차·쉬는 날이 화면 값과 같은지 확인
   if (env.DATA_GO_KR_KEY) {
     const base = new URLSearchParams({ serviceKey: env.DATA_GO_KR_KEY, MobileOS: 'ETC', MobileApp: 'JejuIP', _type: 'json' })
-    const s = await (await fetch(`https://apis.data.go.kr/B551011/KorService2/searchKeyword2?${base}&keyword=${q(HWASUN.name)}&areaCode=39&numOfRows=5`)).json()
+    const s = await (await fetch(`https://apis.data.go.kr/B551011/KorService2/searchKeyword2?${base}&keyword=${q(HWASUN.name)}&lDongRegnCd=50&numOfRows=5`)).json()
     const it = [s.response?.body?.items?.item].flat().find((x) => x?.title === HWASUN.name)
     if (it) {
       const r = await (await fetch(`https://apis.data.go.kr/B551011/KorService2/detailIntro2?${base}&contentId=${it.contentid}&contentTypeId=${it.contenttypeid}`)).json()
