@@ -4,6 +4,7 @@ import { getWeather } from '../server/weather.js';
 import { searchHeritage } from '../server/heritage.js';
 import { getAirQuality } from '../server/airquality.js';
 import { buildFallbackCourse } from '../server/fallbackCourse.js';
+import { verifyCourse } from '../server/verifyCourse.js';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
@@ -128,13 +129,13 @@ export default async function handler(req, res) {
 
       if (r.stop_reason !== 'tool_use') {
         const text = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
-        const course = parseCourse(text);
-        if (!course) return res.status(200).json({ course: null, raw: text, steps, generatedAt: new Date().toISOString() });
-        // 검증: 추천 장소가 도구 결과에 있는지 대조하고, 있으면 좌표를 붙인다
-        course.stops = (course.stops ?? []).map((s) => {
-          const hit = known.find((k) => k.name && (k.name === s.name || k.name.includes(s.name) || s.name.includes(k.name)));
-          return { ...s, verified: Boolean(hit), lat: hit?.lat ? Number(hit.lat) : null, lng: hit?.lng ? Number(hit.lng) : null, addr: hit?.addr ?? null, id: hit?.id ?? null, type: hit?.type ?? null };
-        });
+        const parsed = parseCourse(text);
+        // 형식이 깨진 답은 검증할 수 없으므로 원문을 화면에 내보내지 않고 기본 추천으로 넘어간다
+        if (!parsed) throw new Error('AI 응답 형식 오류');
+        // 검증: 추천 장소를 도구 결과와 대조하고, 근거 없는 연락처·영업시간·의료 단정 문장은 뺀다
+        const course = verifyCourse(parsed, known, prefs.hours);
+        // 도구 결과로 확인된 장소가 하나도 없으면 AI 코스를 내보내지 않고 기본 추천으로 넘어간다
+        if (!course.stops.some((s) => s.verified)) throw new Error('도구 결과로 확인된 장소가 없음');
         return res.status(200).json({ course, steps, mode: 'ai', generatedAt: new Date().toISOString() });
       }
 
@@ -146,7 +147,7 @@ export default async function handler(req, res) {
         try { result = await runTool[block.name](block.input ?? {}); }
         catch (e) { result = { error: e.message }; }
         if (Array.isArray(result)) {
-          for (const it of result) known.push({ name: it.title ?? it.name, lat: it.lat, lng: it.lng, addr: it.addr ?? it.city, id: it.id ?? null, type: it.type ?? null });
+          for (const it of result) known.push({ source: block.name === 'search_heritage' ? 'heritage' : 'tour', name: it.title ?? it.name, lat: it.lat, lng: it.lng, addr: it.addr ?? it.city, id: it.id ?? null, type: it.type ?? null });
         }
         steps.push({ tool: block.name, args: block.input, count: Array.isArray(result) ? result.length : result?.error ? 0 : 1, error: result?.error });
         results.push({ type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(result) });

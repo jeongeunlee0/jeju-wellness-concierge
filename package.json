@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "test": "node --test tests/fallback-course.test.js",
+    "test": "node --test tests/fallback-course.test.js tests/verify-course.test.js tests/agent.test.js",
     "preview": "vite preview"
   },
   "dependencies": {

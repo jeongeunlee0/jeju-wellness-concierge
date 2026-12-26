@@ -63,7 +63,8 @@ export const haversineKm = (a, b) => {
 const nearestCity = (lat, lng) => (haversineKm({ lat, lng }, { lat: 33.5, lng: 126.53 }) <= haversineKm({ lat, lng }, { lat: 33.25, lng: 126.56 }) ? '제주시' : '서귀포시')
 
 const TYPE_LABEL = { 12: '관광지', 14: '문화시설', 15: '축제·행사', 28: '레포츠', 32: '숙박', 38: '쇼핑', 39: '음식점' }
-const isCafe = (it) => String(it.cat3) === 'A05020900'
+// 카페: 새 분류체계(lclsSystm)의 FD05 카페·찻집. 예전 cat3 는 폐기 예정이라 비어 있을 수 있다
+export const isCafe = (it) => String(it.lclsSystm2 ?? '') === 'FD05' || String(it.lclsSystm3 ?? '').startsWith('FD05') || String(it.cat3) === 'A05020900'
 
 // ── 옷차림(체감온도 구간) ──
 export function outfitFor({ temp, wind = 0, pop = 0, uv = 0, minTemp = temp, maxTemp = temp }) {

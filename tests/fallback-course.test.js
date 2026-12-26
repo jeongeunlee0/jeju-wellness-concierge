@@ -77,3 +77,10 @@ test('지역 조회에 문화시설이 있으면 그대로 쓴다', async () => 
   assert.equal(course.stops[0].name, '제주 미술관')
   assert.doesNotMatch(course.notes, /실내 장소를 찾지 못해/)
 })
+
+test('음식점만 있는 코스를 문화시설 코스라고 설명하지 않는다', async () => {
+  regional['39'] = [place('5', '테스트 식당', '39')]
+  const { course } = await buildFallbackCourse(prefs({ purpose: '미식과 함께하는 휴식' }))
+  assert.equal(course.stops[0].type, '39')
+  assert.doesNotMatch(course.summary + course.conditions, /문화시설 중심|문화시설을 우선/)
+})

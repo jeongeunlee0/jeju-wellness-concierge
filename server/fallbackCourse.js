@@ -6,7 +6,7 @@ import { searchTour } from './tour.js'
 import { getWeather } from './weather.js'
 import { searchHeritage } from './heritage.js'
 import { getAirQuality } from './airquality.js'
-import { haversineKm, tourCall } from './placeGuide.js'
+import { haversineKm, isCafe, tourCall } from './placeGuide.js'
 
 // 휴식 목적 → 본 활동 장소를 고를 때 쓰는 이름 키워드와 안내 문구
 const PURPOSE = {
@@ -17,7 +17,6 @@ const PURPOSE = {
   '미식과 함께하는 휴식': { kw: /./, search: ['카페', '맛집'], role: '천천히 음식을 즐기며 쉬어 가기 좋은 곳이에요' },
 }
 const TYPE_LABEL = { 12: '관광지', 14: '문화시설', 39: '음식점·카페' }
-const isCafe = (it) => String(it.cat3) === 'A05020900'
 // 지역 조회가 비었을 때 좌표 기반 조회를 시작할 도심 위치
 const CITY_CENTER = { 제주시: { lat: 33.4996, lng: 126.5312 }, 서귀포시: { lat: 33.2541, lng: 126.5601 } }
 const inJeju = (lat, lng) => lat >= 33 && lat <= 34.2 && lng >= 126 && lng <= 127.2
@@ -106,6 +105,7 @@ export async function buildFallbackCourse(p) {
     const more = pick(around, anchor2) ?? (!indoor ? pick(heritage, anchor2, { regionOnly: true }) : null)
     if (more) stopsRaw.splice(Math.max(1, stopsRaw.length - 1), 0, more)
   }
+  const culture = indoor && stopsRaw.some((s) => s.type === '14')
   const base = (s) => (s.source === 'heritage' ? 40 : s.type === '39' ? 60 : s.type === '14' ? 50 : 70)
   const stops = stopsRaw.slice(0, want).map((s) => ({ ...s, minutes: base(s) }))
   const budget = p.hours * 60
@@ -125,9 +125,9 @@ export async function buildFallbackCourse(p) {
 
   return {
     course: {
-      summary: `${p.place}에서 방문시간 ${p.hours}시간 이내로 ${stops.length}곳을 ${indoor ? '문화시설 중심으로 둘러보는' : '가까운 곳끼리 연결한'} '${p.purpose}' 기본 추천 코스입니다.`,
+      summary: `${p.place}에서 방문시간 ${p.hours}시간 이내로 ${stops.length}곳을 ${culture ? '문화시설 중심으로 둘러보는' : '가까운 곳끼리 연결한'} '${p.purpose}' 기본 추천 코스입니다.`,
       stops: stops.map((s, i) => ({ name: s.name, source: s.source, minutes: s.minutes, reason: reasonFor(s, i), verified: true, lat: s.lat, lng: s.lng, addr: s.addr, id: s.id || null, type: s.type || null })),
-      conditions: `${weatherPhrase} ${airPhrase} ${indoor ? '비·미세먼지 또는 선호에 따라 문화시설을 우선 조회했어요. 야외 구간 유무는 방문 전 확인하세요.' : '조회된 날씨를 참고한 추천이며 현장 안전·운영 여부는 별도 확인이 필요해요.'}`.trim(),
+      conditions: `${weatherPhrase} ${airPhrase} ${culture ? '비·미세먼지 또는 선호에 따라 문화시설을 우선 조회했어요. 야외 구간 유무는 방문 전 확인하세요.' : '조회된 날씨를 참고한 추천이며 현장 안전·운영 여부는 별도 확인이 필요해요.'}`.trim(),
       notes: `${noIndoor ? '조건에 맞는 실내 장소를 찾지 못해 야외 장소로 대신했어요. 비·눈·미세먼지 예보를 확인하고 방문하세요. ' : ''}표시 시간은 장소 체류시간이며 실제 도로 이동·대기시간은 포함하지 않아요. 문화시설 분류가 실내 이용 가능 여부를 보장하지는 않아요. 장소는 공공데이터에 실제 있는 곳만 담았고, 운영시간은 장소별 방문 가이드에서 확인하세요.${outOfRegion ? ` 선택한 지역(${p.place})에서 찾은 장소가 부족해 일부는 다른 지역에 있어요.` : ''}${far ? ' 장소 사이가 멀어 차량 이동이 필요해요.' : ''}`,
     },
     steps,
