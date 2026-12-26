@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
+import { generateText, isStepCount, jsonSchema, tool } from 'ai';
 import { searchTour } from '../server/tour.js';
 import { getWeather } from '../server/weather.js';
 import { searchHeritage } from '../server/heritage.js';
@@ -6,8 +6,9 @@ import { getAirQuality } from '../server/airquality.js';
 import { buildFallbackCourse } from '../server/fallbackCourse.js';
 import { verifyCourse } from '../server/verifyCourse.js';
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-const MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
+// 모델은 Vercel AI Gateway 로 부른다. 배포 환경에서는 Vercel 이 발급하는 OIDC 토큰으로 인증되므로 API 키가 필요 없다.
+const MODEL = process.env.AI_GATEWAY_MODEL || 'anthropic/claude-sonnet-5.5';
+const MAX_STEPS = 7;
 
 // ① 도구 설명서: Claude는 이 설명만 보고 "어떤 도구를 언제 쓸지" 결정한다
 const tools = [
@@ -52,6 +53,24 @@ const runTool = {
   get_weather: getWeather, get_air_quality: getAirQuality,
   search_tour_places: searchTour, search_heritage: searchHeritage,
 };
+
+// 요청마다 새로 만든다: 도구를 실행하면서 steps(화면 표시용)와 known(검증 근거)을 채운다
+function buildTools(steps, known) {
+  return Object.fromEntries(tools.map(({ name, description, input_schema }) => [name, tool({
+    description,
+    inputSchema: jsonSchema(input_schema),
+    execute: async (input) => {
+      let result;
+      try { result = await runTool[name](input ?? {}); }
+      catch (e) { result = { error: e.message }; }
+      if (Array.isArray(result)) {
+        for (const it of result) known.push({ source: name === 'search_heritage' ? 'heritage' : 'tour', name: it.title ?? it.name, lat: it.lat, lng: it.lng, addr: it.addr ?? it.city, id: it.id ?? null, type: it.type ?? null });
+      }
+      steps.push({ tool: name, args: input, count: Array.isArray(result) ? result.length : result?.error ? 0 : 1, error: result?.error });
+      return result;
+    },
+  })]));
+}
 
 const SYSTEM = `너는 JEJU WELLNESS CONCIERGE — 웰니스 전문가의 판단 기준으로 제주 휴식 코스를 설계하는 컨시어지 에이전트다.
 
@@ -118,46 +137,32 @@ export default async function handler(req, res) {
   if (!prefs) return res.status(400).json({ error: '입력값이 올바르지 않아요. 화면의 선택지에서 고른 값만 보낼 수 있어요.' });
   const ip = String(req.headers?.['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'unknown').split(',')[0].trim();
   if (limited(ip)) return res.status(429).json({ error: '요청이 많아요. 10분 뒤 다시 시도해 주세요.' });
-  const messages = [{ role: 'user', content: describe(prefs) }];
   const steps = [];   // 화면에 "에이전트가 무엇을 했는지" 보여주기용
   const known = [];   // 도구가 실제로 돌려준 장소들 — 추천이 지어낸 것인지 검증하는 근거
 
   try {
-    // ③ 에이전트 루프: 생각 → 도구 호출 → 결과 확인 → (반복) → 최종 답
-    for (let turn = 0; turn < 7; turn++) {
-      const r = await client.messages.create({ model: MODEL, max_tokens: 1500, system: SYSTEM, tools, messages });
-
-      if (r.stop_reason !== 'tool_use') {
-        const text = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
-        const parsed = parseCourse(text);
-        // 형식이 깨진 답은 검증할 수 없으므로 원문을 화면에 내보내지 않고 기본 추천으로 넘어간다
-        if (!parsed) throw new Error('AI 응답 형식 오류');
-        // 검증: 추천 장소를 도구 결과와 대조하고, 근거 없는 연락처·영업시간·의료 단정 문장은 뺀다
-        const course = verifyCourse(parsed, known, prefs.hours);
-        // 도구 결과로 확인된 장소가 하나도 없으면 AI 코스를 내보내지 않고 기본 추천으로 넘어간다
-        if (!course.stops.some((s) => s.verified)) throw new Error('도구 결과로 확인된 장소가 없음');
-        return res.status(200).json({ course, steps, mode: 'ai', generatedAt: new Date().toISOString() });
-      }
-
-      messages.push({ role: 'assistant', content: r.content });
-      const results = [];
-      for (const block of r.content) {
-        if (block.type !== 'tool_use') continue;
-        let result;
-        try { result = await runTool[block.name](block.input ?? {}); }
-        catch (e) { result = { error: e.message }; }
-        if (Array.isArray(result)) {
-          for (const it of result) known.push({ source: block.name === 'search_heritage' ? 'heritage' : 'tour', name: it.title ?? it.name, lat: it.lat, lng: it.lng, addr: it.addr ?? it.city, id: it.id ?? null, type: it.type ?? null });
-        }
-        steps.push({ tool: block.name, args: block.input, count: Array.isArray(result) ? result.length : result?.error ? 0 : 1, error: result?.error });
-        results.push({ type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(result) });
-      }
-      messages.push({ role: 'user', content: results });
-    }
-    res.status(200).json({ course: null, raw: '도구 호출이 너무 많아 중단했어요. 조건을 단순하게 바꿔 보세요.', steps });
+    // ③ 에이전트 루프: 생각 → 도구 호출 → 결과 확인 → (반복) → 최종 답. 반복은 AI SDK 가 맡는다
+    const { text } = await generateText({
+      model: MODEL,
+      instructions: SYSTEM,
+      prompt: describe(prefs),
+      tools: buildTools(steps, known),
+      stopWhen: isStepCount(MAX_STEPS),
+      maxOutputTokens: 4000,
+      timeout: 60_000,
+    });
+    const parsed = parseCourse(text);
+    // 형식이 깨진 답은 검증할 수 없으므로 원문을 화면에 내보내지 않고 기본 추천으로 넘어간다
+    if (!parsed) throw new Error('AI 응답 형식 오류');
+    // 검증: 추천 장소를 도구 결과와 대조하고, 근거 없는 연락처·영업시간·의료 단정 문장은 뺀다
+    const course = verifyCourse(parsed, known, prefs.hours);
+    // 도구 결과로 확인된 장소가 하나도 없으면 AI 코스를 내보내지 않고 기본 추천으로 넘어간다
+    if (!course.stops.some((s) => s.verified)) throw new Error('도구 결과로 확인된 장소가 없음');
+    return res.status(200).json({ course, steps, mode: 'ai', generatedAt: new Date().toISOString() });
   } catch (e) {
-    // 429 = Claude 호출 한도 초과. 그 밖의 내부 오류 문구는 로그에만 남기고 화면에는 일반 메시지를 보낸다
-    console.error('agent error', e.status, e.message);
+    // 429 = 모델 호출 한도 초과. 그 밖의 내부 오류 문구는 로그에만 남기고 화면에는 일반 메시지를 보낸다
+    const status = e.statusCode ?? e.lastError?.statusCode;
+    console.error('agent error', status, e.message);
     // AI 를 쓸 수 없으면(크레딧 소진·키 오류·장애·한도) 같은 공공데이터로 만든 규칙 기반 "기본 추천"으로 대신한다.
     // 응답의 mode 가 'rules' 이고 화면에도 AI 가 아님을 표시한다 (AI 가 만든 것처럼 보이지 않게).
     try {
@@ -166,10 +171,10 @@ export default async function handler(req, res) {
     } catch (fe) {
       console.error('fallback error', fe.message);
     }
-    // AI 계정의 크레딧 소진·키 오류는 사용자에게 "일시적으로 쓸 수 없음"으로 알리고, 나머지 기능은 계속 쓸 수 있다고 안내한다 (내부 결제 정보는 노출하지 않음)
-    if (/credit balance|authentication|invalid x-api-key|permission/i.test(e.message ?? '')) {
+    // 기본 추천까지 실패한 경우. 크레딧 소진·인증 오류는 "일시적으로 쓸 수 없음"으로만 알리고 내부 결제 정보는 노출하지 않는다
+    if ([401, 402, 403].includes(status)) {
       return res.status(503).json({ error: '지금은 AI 컨시어지를 잠시 사용할 수 없어요. 장소 둘러보기·장바구니·저장한 코스는 그대로 쓸 수 있어요.' });
     }
-    res.status(e.status === 429 ? 429 : 500).json({ error: e.status === 429 ? '사용량이 많아요. 1분 뒤 다시 시도하세요.' : '코스를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.' });
+    res.status(status === 429 ? 429 : 500).json({ error: status === 429 ? '사용량이 많아요. 1분 뒤 다시 시도하세요.' : '코스를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.' });
   }
 }

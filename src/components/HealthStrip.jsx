@@ -17,7 +17,7 @@ export default function HealthStrip() {
         .then(({ error }) => alive && setDb(error ? 'fail' : 'ok'))
         .catch(() => alive && setDb('fail'))
     }
-    ping().then((d) => alive && setApi(d.hasDataKey && d.hasClaudeKey ? 'ok' : 'warn')).catch(() => alive && setApi('fail'))
+    ping().then((d) => alive && setApi(d.hasDataKey && d.aiReady ? 'ok' : 'warn')).catch(() => alive && setApi('fail'))
     return () => { alive = false }
   }, [])
 

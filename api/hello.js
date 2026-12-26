@@ -5,6 +5,6 @@ export default function handler(req, res) {
     ok: true,
     time: new Date().toISOString(),
     hasDataKey: Boolean(process.env.DATA_GO_KR_KEY),
-    hasClaudeKey: Boolean(process.env.ANTHROPIC_API_KEY),
+    aiReady: Boolean(process.env.VERCEL || process.env.AI_GATEWAY_API_KEY),
   });
 }

@@ -36,7 +36,7 @@ const q = encodeURIComponent
   const { status, body } = await getJson('/api/hello')
   rec('환경변수', '서버 함수 응답', status === 200 && body?.ok, `HTTP ${status}`)
   rec('환경변수', 'DATA_GO_KR_KEY', body?.hasDataKey)
-  rec('환경변수', 'ANTHROPIC_API_KEY', body?.hasClaudeKey)
+  rec('환경변수', 'AI Gateway 인증', body?.aiReady)
   rec('환경변수', 'Supabase 공개 설정(URL/anon)', SB_URL && SB_KEY)
 }
 

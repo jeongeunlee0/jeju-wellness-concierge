@@ -32,8 +32,8 @@ export default function Status() {
     }
     ping()
       .then((d) => setApi({
-        state: d.hasDataKey && d.hasClaudeKey ? 'ok' : 'warn',
-        msg: `서버 함수 정상 · 공공데이터 키 ${d.hasDataKey ? '있음' : '없음'} · AI 키 ${d.hasClaudeKey ? '있음' : '없음'}`,
+        state: d.hasDataKey && d.aiReady ? 'ok' : 'warn',
+        msg: `서버 함수 정상 · 공공데이터 키 ${d.hasDataKey ? '있음' : '없음'} · AI 연결 ${d.aiReady ? '있음' : '없음'}`,
       }))
       .catch(() => setApi({ state: 'fail', msg: '서버 함수가 응답하지 않아요' }))
   }, [])

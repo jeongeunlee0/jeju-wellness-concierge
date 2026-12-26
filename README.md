@@ -96,8 +96,8 @@ npm run dev                    # http://localhost:5173 (화면 + /api 함께 동
 |---|---|
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Supabase (브라우저용 공개 값) |
 | `DATA_GO_KR_KEY` | 공공데이터포털 Decoding 키 (서버 전용) — 기상청 단기예보·TourAPI 활용 승인 필요 |
-| `ANTHROPIC_API_KEY` | Claude 키 (서버 전용) |
-| `ANTHROPIC_MODEL` | (선택) 기본 `claude-sonnet-5-5` |
+| `AI_GATEWAY_API_KEY` | 로컬에서 AI 를 쓸 때만 (서버 전용). Vercel 배포에서는 OIDC 로 자동 인증 |
+| `AI_GATEWAY_MODEL` | (선택) 기본 `anthropic/claude-sonnet-5.5` |
 
 Supabase: Authentication 에서 **Anonymous sign-ins** 를 켜고, SQL Editor 에서 [`supabase/schema.sql`](supabase/schema.sql) 을 실행합니다(여러 번 실행해도 안전). 같은 프로젝트의 다른 과제 테이블(`cart_items` 등)은 건드리지 않습니다.
 
