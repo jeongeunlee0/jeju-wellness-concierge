@@ -30,6 +30,25 @@ export function cleanText(value) {
     .join(' ').trim()
 }
 
+// 문장 속 시설 이름: 고유명사처럼 보이는 "○○리조트", "○○ 스파" 를 찾아 도구 결과와 대조한다
+const FACILITY = /([가-힣A-Za-z0-9]+(?:\s[가-힣A-Za-z0-9]+)?)?\s?(리조트|호텔|펜션|스파|온천|찜질방|박물관|미술관|기념관|전시관|수목원|휴양림|식당|해수욕장|해변|폭포|오름)/g
+// 이름이 아니라 일반적인 설명으로 쓰인 앞말
+const GENERIC = /^(이|그|저|한|두|세|첫|이곳|여기|근처|주변|가까운|조용한|작은|큰|넓은|제주|제주시|서귀포|서귀포시|실내|실외|야외|지역|다음|마지막|첫번째|두번째|같은|다른|좋은|있는|없는|하는|보는|걷는|쉬는|또는|및|와|과)$/
+
+// 확인된 장소가 아닌 시설 이름이 나오면 true
+export function mentionsUnknown(sentence, known, unverified = []) {
+  const text = squash(sentence)
+  if (unverified.some((n) => base(n) && text.includes(base(n)))) return true
+  const names = known.map((k) => full(k.name))
+  for (const m of String(sentence).matchAll(FACILITY)) {
+    const words = (m[1] ?? '').split(/\s+/).filter((w) => w && !GENERIC.test(w) && !/(은|는|한|운|인|을|를|에서|에|의|로|고|서|며|면)$/.test(w))
+    if (!words.length) continue
+    const token = squash(words.at(-1) + m[2])
+    if (!names.some((n) => n.includes(token))) return true
+  }
+  return false
+}
+
 export function verifyCourse(course, known, hours) {
   const list = Array.isArray(course?.stops) ? course.stops : []
   const seen = new Set()
@@ -57,10 +76,15 @@ export function verifyCourse(course, known, hours) {
     })
     if (stops.length === 4) break
   }
+  // 확인되지 않은 장소를 말하는 문장은 요약·이유·안내 어디에서든 뺀다
+  const unverified = stops.filter((s) => !s.verified).map((s) => s.name)
+  const safe = (v, own) => cleanText(v).split(/(?<=[.!?。])\s+/)
+    .filter((s) => !mentionsUnknown(s, own ? [...known, { name: own }] : known, unverified.filter((n) => n !== own))).join(' ').trim()
+  for (const s of stops) s.reason = safe(s.reason, s.name) || (s.verified ? '공공데이터에서 확인한 장소예요.' : '공공데이터에서 확인하지 못한 장소예요. 방문 전 확인이 필요해요.')
   return {
-    summary: cleanText(course?.summary) || '휴식 선호에 맞춘 제주 코스예요.',
+    summary: safe(course?.summary) || '휴식 선호에 맞춘 제주 코스예요.',
     stops,
-    conditions: cleanText(course?.conditions),
-    notes: cleanText(course?.notes) || '운영시간과 휴무일은 장소별 방문 가이드에서 확인하세요.',
+    conditions: safe(course?.conditions),
+    notes: safe(course?.notes) || '운영시간과 휴무일은 장소별 방문 가이드에서 확인하세요.',
   }
 }

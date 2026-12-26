@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanText, findKnown, verifyCourse } from '../server/verifyCourse.js'
+import { cleanText, findKnown, mentionsUnknown, verifyCourse } from '../server/verifyCourse.js'
 import { isCafe } from '../server/placeGuide.js'
 
 const known = [
@@ -49,4 +49,19 @@ test('카페는 새 분류체계로도 구분한다', () => {
   assert.equal(isCafe({ lclsSystm3: 'FD050100', cat3: '' }), true)
   assert.equal(isCafe({ cat3: 'A05020900' }), true)
   assert.equal(isCafe({ lclsSystm2: 'FD01', lclsSystm3: 'FD010100', cat3: '' }), false)
+})
+test('요약·이유·안내에 섞인 확인되지 않은 장소 문장은 뺀다', () => {
+  const c = verifyCourse(course([
+    { name: '본태박물관', minutes: 60, reason: '조용한 박물관이에요. 근처 블루문 스파도 좋아요.' },
+    { name: '블루문 스파', minutes: 60, reason: '쉬기 좋아요.' },
+  ], { summary: '본태박물관과 블루문 스파를 잇는 코스예요.', conditions: '흐리지만 비는 없어요.', notes: '제주별빛리조트도 들러 보세요. 휴무일은 확인이 필요해요.' }), known, 4)
+  assert.equal(c.summary, '휴식 선호에 맞춘 제주 코스예요.')
+  assert.equal(c.stops[0].reason, '조용한 박물관이에요.')
+  assert.equal(c.stops[1].reason, '쉬기 좋아요.')
+  assert.equal(c.conditions, '흐리지만 비는 없어요.')
+  assert.equal(c.notes, '휴무일은 확인이 필요해요.')
+})
+test('확인된 장소와 일반적인 설명은 지우지 않는다', () => {
+  for (const s of ['본태박물관에서 천천히 쉬어 가요.', '본태 박물관은 실내예요.', '비가 와서 실내 박물관 위주로 골랐어요.', '조용한 해변을 걷고 가까운 식당에서 쉬어요.', '5.16 도로숲터널의 숲길이 좋아요.'])
+    assert.equal(mentionsUnknown(s, known), false, s)
 })
